@@ -723,6 +723,7 @@ def _parse_reader(reader, source, as_of):
             "components": list_cell(row, "components"),
             "sprints": sprints,
             "has_sprint_column": "sprint" in columns,
+            "story_points_blank": not story_points_raw,
             "story_points": story_points,
             "has_story_points_column":
                 "story_points" in columns,
@@ -750,6 +751,7 @@ def _parse_reader(reader, source, as_of):
             "resolution": cell(row, "resolution"),
             "has_resolution_column":
                 "resolution" in columns,
+            "has_fix_versions_column": "fix_versions" in columns,
             "fix_versions": list_cell(row, "fix_versions"),
             "affects_versions":
                 list_cell(row, "affects_versions"),
@@ -1133,6 +1135,30 @@ def audit(issues, as_of, opts=None):
                     "splits label filters"
                     % (label, majority[lowered]),
                     line=issue["line"]))
+
+    def check_gaps(column, report, blanks):
+        total = len(blanks)
+        missing = sum(blanks)
+        if total and missing * 4 >= total:
+            findings.append(Finding(
+                "backlog", "report-column-gap", "warning",
+                "%s is blank for %d of %d issues (%.1f%%), "
+                "undermining the %s" %
+                (column, missing, total, 100 * missing / total, report)))
+
+    check_gaps("Story Points", "velocity chart", [
+        r["story_points_blank"] for r in issues
+        if r["has_story_points_column"] and r["status_class"] == "open"
+        and r["type"] in ("story", "userstory")])
+    check_gaps("Fix versions", "release report", [
+        not r["fix_versions"] for r in issues
+        if r["has_fix_versions_column"] and r["status_class"] == "done"])
+    check_gaps("Due date", "open issue deadline report", [
+        r["due_blank"] for r in issues
+        if r["has_due_column"] and r["status_class"] == "open"])
+    check_gaps("Description", "issue completeness report", [
+        not r["description"].strip() for r in issues
+        if r["has_description_column"]])
     return findings
 
 

@@ -139,8 +139,8 @@ malformed, so 28 issues), first 45 lines:
 jira-issue-doctor 1.0.0
 Issues: 28  Open: 22  Done: 5
 Audit date: 2026-12-18 00:00  Stale limit: 30 days
-Health score: 28/100
-Errors: 16  Warnings: 22
+Health score: 27/100
+Errors: 16  Warnings: 23
 Open story points: 35
 Busiest assignee: Ana Ruiz with 7 open issues
 
@@ -185,7 +185,7 @@ Top sprints:
 
 Every finding then prints grouped by code, with the
 issue key and what is wrong. The sample exits 1. Its 16
-errors and 22 warnings cover nearly every check in the
+errors and 23 warnings cover nearly every check in the
 tool: a Done issue with no resolution, a Closed issue
 with no resolved date, an In Progress issue carrying a
 resolution, a resolved date before the created date, an
@@ -206,13 +206,13 @@ The other bundled samples:
   and resolved dates, and repeated Labels, Components,
   and Sprint columns.
 * `samples/warnings-only.csv`: 11 issues, 0 errors,
-  15 warnings (a stale story, missing priority, assignee,
+  16 warnings (a velocity chart gap, a stale story, missing priority, assignee,
   reporter, due date, and story points, zero points, time
   logged with no estimate, remaining estimate on a done
   issue, a childless epic, a duplicate open summary, a
   label case variant, an empty description, a reopened
   smell, and an open bug in a closed sprint), health
-  73/100, exit 0 by default and exit 1 with `--strict`.
+  71/100, exit 0 by default and exit 1 with `--strict`.
 
 ## What it checks
 
@@ -253,6 +253,14 @@ Errors:
   row is skipped and reported.
 
 Warnings:
+
+* `report-column-gap` warns once per column when at least 25% of
+  relevant issues have a blank value. Story Points uses open stories
+  for velocity, Fix versions uses done issues for release reporting,
+  Due date uses open issues for deadlines, and Description uses all
+  issues for completeness. The sample has 2 of 5 done issues missing
+  a fix version (40%). Missing columns and empty groups are skipped.
+  The warning affects overall health but adds no points to an individual issue.
 
 * `stale-open`: open and not updated for at least
   `--stale-days` (default 30, exactly 30 counts). Falls
