@@ -366,7 +366,7 @@ class TestStatusResolutionChecks(unittest.TestCase):
 
     def test_done_with_resolution_is_clean(self):
         _, findings = audit_rows([make_row(
-            status="Done", resolved="2026-12-16",
+            fix="v1", status="Done", resolved="2026-12-16",
             remaining="0", resolution="Done")])
         self.assertEqual(findings, [])
 
@@ -537,6 +537,35 @@ class TestOpenBacklogChecks(unittest.TestCase):
 
 
 class TestPointsAndTimeChecks(unittest.TestCase):
+    def test_report_gaps_use_only_open_stories(self):
+        rows = [make_row(key="PROJ-%d" % i, type="Story",
+                         points="" if i == 1 else "2")
+                for i in range(1, 5)]
+        rows.append(make_row(key="PROJ-5", type="Task"))
+        _, findings = audit_rows(rows)
+        gaps = [f for f in findings if f.code == "report-column-gap"]
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(gaps[0].issue, "backlog")
+        self.assertIsNone(gaps[0].line)
+        self.assertIn("Story Points is blank for 1 of 4 issues (25.0%)",
+                      gaps[0].message)
+        self.assertIn("velocity chart", gaps[0].message)
+        rows.append(make_row(key="PROJ-6", type="Story"))
+        self.assertNotIn("report-column-gap", codes(audit_rows(rows)[1]))
+
+    def test_report_gaps_ignore_absent_and_populated_columns(self):
+        _, findings = audit_text("Issue key,Issue Type,Status\nPROJ-1,Story,Open\n")
+        self.assertNotIn("report-column-gap", codes(findings))
+        _, findings = audit_rows([make_row(type="Story", points="0")])
+        self.assertNotIn("report-column-gap", codes(findings))
+
+    def test_release_gaps_ignore_open_issues(self):
+        _, findings = audit_rows([make_row(status="Done", fix=""),
+                                  make_row(key="PROJ-2", fix="v1")])
+        gaps = [f for f in findings if f.code == "report-column-gap"]
+        self.assertEqual(len(gaps), 1)
+        self.assertIn("Fix versions is blank for 1 of 1", gaps[0].message)
+
     def test_missing_story_points_story(self):
         _, findings = audit_rows([make_row(
             type="Story", points="")])
@@ -731,7 +760,7 @@ class TestSprintChecks(unittest.TestCase):
 
     def test_recent_done_sprint_is_history(self):
         _, findings = audit_rows([make_row(
-            status="Done", resolution="Done", remaining="0",
+            fix="v1", status="Done", resolution="Done", remaining="0",
             resolved="2026-12-16", sprints=("Sprint 23",))])
         self.assertEqual(findings, [])
 
@@ -743,8 +772,8 @@ class TestSummaryAndRender(unittest.TestCase):
             make_row(key="PROJ-2", summary="Second task",
                      description="")])
         summary = doctor.summarize(issues, findings)
-        # 1 error, 1 warning, 2 issues: 100 - 120 // 2.
-        self.assertEqual(summary["health_score"], 40)
+        # 1 error and both the issue and backlog warnings: 100 - 140 // 2.
+        self.assertEqual(summary["health_score"], 30)
 
     def test_health_score_floored_at_zero(self):
         issues, findings = audit_rows([make_row(
@@ -840,7 +869,8 @@ class TestSummaryAndRender(unittest.TestCase):
         report = json.loads(doctor.render_json(
             doctor.summarize(issues, findings), findings, AS_OF))
         self.assertEqual(report["tool"], "jira-issue-doctor")
-        self.assertEqual(report["summary"]["warnings"], 1)
+        self.assertEqual(report["summary"]["warnings"], 2)
+        self.assertEqual(report["findings"][1]["code"], "report-column-gap")
         self.assertEqual(report["findings"][0]["code"],
                          "empty-description")
 
@@ -987,8 +1017,8 @@ class TestSamples(unittest.TestCase):
         code, out, _ = self.run_sample("warnings-only.csv")
         self.assertEqual(code, 0)
         self.assertIn("Issues: 11", out)
-        self.assertIn("Health score: 73/100", out)
-        self.assertIn("Errors: 0  Warnings: 15", out)
+        self.assertIn("Health score: 71/100", out)
+        self.assertIn("Errors: 0  Warnings: 16", out)
 
     def test_warnings_only_sample_strict(self):
         code, _, _ = self.run_sample(
@@ -999,8 +1029,8 @@ class TestSamples(unittest.TestCase):
         code, out, _ = self.run_sample("sample.csv")
         self.assertEqual(code, 1)
         self.assertIn("Issues: 28", out)
-        self.assertIn("Health score: 28/100", out)
-        self.assertIn("Errors: 16  Warnings: 22", out)
+        self.assertIn("Health score: 27/100", out)
+        self.assertIn("Errors: 16  Warnings: 23", out)
 
     def test_sample_json_counts(self):
         code, out, _ = self.run_sample("sample.csv", ["--json"])
