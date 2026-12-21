@@ -868,6 +868,41 @@ class TestCli(unittest.TestCase):
         self.addCleanup(os.unlink, handle.name)
         return handle.name
 
+    def test_status_map_applies_done_checks_to_custom_status(self):
+        path = self.write_csv(
+            "Issue key,Status,Resolution\nPROJ-1,Terminé,\n")
+        mapping = self.write_csv("\ufeff  terminé = done\n")
+        code, out, err = run_cli([path, "--status-map", mapping, "--json"])
+        self.assertEqual((code, err), (1, ""))
+        report = json.loads(out)
+        self.assertEqual(report["summary"]["done_issues"], 1)
+        self.assertEqual(report["summary"]["by_status"], {"Terminé": 1})
+        self.assertEqual([f["code"] for f in report["findings"]],
+                         ["done-no-resolution"])
+
+    def test_status_map_overrides_only_exact_names(self):
+        path = self.write_csv(
+            "Issue key,Status,Resolution\nPROJ-1,Done,Fixed\n"
+            "PROJ-2,Done today,Fixed\n")
+        mapping = self.write_csv("Done = open\n")
+        code, out, _ = run_cli([path, "--status-map", mapping, "--json"])
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertEqual(report["summary"]["open_issues"], 1)
+        self.assertEqual(report["summary"]["done_issues"], 1)
+        self.assertIn("open-with-resolution",
+                      [f["code"] for f in report["findings"]])
+        self.assertEqual(run_cli([path])[0], 0)
+
+    def test_status_map_bad_line(self):
+        path = self.write_csv("Issue key,Status\nPROJ-1,Done\n")
+        for bad in ("No separator", "Done = pending", "= done"):
+            with self.subTest(line=bad):
+                mapping = self.write_csv("Active = open\n\n" + bad)
+                code, out, err = run_cli([path, "--status-map", mapping])
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("line 3", err)
+
     def test_clean_file_exits_zero(self):
         path = self.write_csv(
             HEADER_LINE + "\n" + make_row() + "\n")

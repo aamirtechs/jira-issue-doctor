@@ -372,7 +372,28 @@ def is_placeholder_summary(text):
     return normalize_summary(text) in PLACEHOLDER_SUMMARIES
 
 
-def classify_status(text):
+def load_status_map(path):
+    """Read exact workflow names from a local UTF-8 file."""
+    mapping = {}
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            for number, line in enumerate(handle, 1):
+                if not line.strip():
+                    continue
+                name, _, state = line.partition("=")
+                name = name.strip().casefold()
+                state = state.strip().lower()
+                if not name or state not in ("open", "done"):
+                    raise ValueError(
+                        "%s line %d: expected Status Name = open "
+                        "or Status Name = done" % (path, number))
+                mapping[name] = state
+    except OSError as exc:
+        raise ValueError("cannot read %s: %s" % (path, exc))
+    return mapping
+
+
+def classify_status(text, status_map=None):
     """Classify a status as open, done, or unknown.
 
     Custom workflow names are matched on the words
@@ -385,6 +406,10 @@ def classify_status(text):
     """
     if text is None:
         return "missing"
+    if status_map:
+        name = text.strip().casefold()
+        if name in status_map:
+            return status_map[name]
     cleaned = " ".join(text.strip().lower()
                        .replace("-", " ")
                        .replace("_", " ").split())
@@ -505,13 +530,13 @@ def default_opts():
     }
 
 
-def parse_csv_text(text, as_of):
+def parse_csv_text(text, as_of, status_map=None):
     """Parse CSV text and return (issues, findings)."""
     reader = csv.reader(io.StringIO(text))
-    return _parse_reader(reader, "<text>", as_of)
+    return _parse_reader(reader, "<text>", as_of, status_map)
 
 
-def parse_csv(path, as_of):
+def parse_csv(path, as_of, status_map=None):
     """Parse a Jira issues CSV export.
 
     Returns (issues, findings). Rows with the wrong
@@ -523,7 +548,7 @@ def parse_csv(path, as_of):
     """
     if path == "-":
         reader = csv.reader(sys.stdin)
-        return _parse_reader(reader, "stdin", as_of)
+        return _parse_reader(reader, "stdin", as_of, status_map)
     try:
         handle = open(path, newline="",
                       encoding="utf-8-sig")
@@ -531,10 +556,10 @@ def parse_csv(path, as_of):
         raise ValueError("cannot read %s: %s" % (path, exc))
     with handle:
         reader = csv.reader(handle)
-        return _parse_reader(reader, path, as_of)
+        return _parse_reader(reader, path, as_of, status_map)
 
 
-def _parse_reader(reader, source, as_of):
+def _parse_reader(reader, source, as_of, status_map=None):
     """Parse rows from a csv reader into issues and findings."""
     findings = []
     issues = []
@@ -621,7 +646,7 @@ def _parse_reader(reader, source, as_of):
                 seen_keys.add(folded)
 
         status_raw = cell(row, "status")
-        status_class = (classify_status(status_raw)
+        status_class = (classify_status(status_raw, status_map)
                         if "status" in columns
                         else "unknown")
         if "status" in columns and status_class == "missing":
@@ -1431,6 +1456,10 @@ def build_parser():
                         help="Jira issues CSV to audit, "
                         "or - to read from stdin")
     parser.add_argument(
+        "--status-map", metavar="FILE",
+        help="read Status Name = open or done overrides "
+        "from a local file before matching status words")
+    parser.add_argument(
         "--stale-days", type=int,
         default=DEFAULT_STALE_DAYS,
         help="an open issue not updated for at least "
@@ -1496,7 +1525,9 @@ def main(argv=None):
         "verbose": args.verbose,
     })
     try:
-        issues, findings = parse_csv(args.csv_file, as_of)
+        status_map = (load_status_map(args.status_map)
+                      if args.status_map is not None else None)
+        issues, findings = parse_csv(args.csv_file, as_of, status_map)
     except ValueError as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2

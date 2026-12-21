@@ -79,6 +79,21 @@ similar read as open. A status matching neither is
 reported as unknown and skipped by the status-dependent
 checks, never guessed at.
 
+For a custom workflow, run
+`python3 jira_issue_doctor.py export.csv --status-map statuses.txt`.
+Use one assignment per line in a local UTF-8 file:
+
+```text
+Terminé = done
+Closed for review = open
+```
+
+The full status name matches case-insensitively before
+the word rules, so "Closed for review" can still count
+as open. Other statuses keep the usual rules. Blank
+lines are ignored; a malformed line reports its line
+number and exits with code 2.
+
 Dates accept ISO 8601 with or without a timezone, the
 Jira display form (`18/Dec/26 10:30 AM`), and a few
 common export forms. Time values accept plain seconds,
@@ -120,6 +135,7 @@ cat issues.csv | python3 jira_issue_doctor.py -
 | `--fail-on error\|warning\|never` | `error` | Fail level; `--strict` and `--check` override it |
 | `--stale-days DAYS` | `30` | Days with no update before an open issue is stale; exactly this many counts |
 | `--as-of YYYY-MM-DD` | now | Judge overdue, staleness, and future dates as of this date |
+| `--status-map FILE` | off | Map exact workflow names to open or done before matching words |
 | `--verbose` | off | Show every finding, not just examples |
 | `--max-examples N` | `5` | Example findings per check code in text mode |
 | `--out FILE` | stdout | Write the report to a file |
@@ -375,7 +391,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-141 tests, zero dependencies. Samples live in `samples/`
+144 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in
 this README cannot drift silently.
 

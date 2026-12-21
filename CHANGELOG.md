@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* `--status-map FILE` classifies named Jira statuses as
+  open or done before the built-in word checks.
+
 ## 1.0.0 - 2026-12-18
 
 Initial release.
