@@ -320,6 +320,16 @@ health table ranked riskiest first (risk score 10 per
 error and 3 per warning; HIGH at 20 or more, MEDIUM at 6
 or more), and findings by code.
 
+With Components or Sprint columns, the text and JSON
+reports also group open work by component and sprint
+(`by_component_hygiene` and `by_sprint_hygiene` in the
+JSON summary). Each row counts open, stale, overdue and
+unassigned issues, plus those missing story points.
+These counts use the same checks and stale window as
+the findings. An issue counts once per distinct name,
+even with repeated columns. It can belong to multiple
+groups, so adding the rows can double-count work.
+
 ## Health score
 
 ```text
@@ -375,7 +385,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-141 tests, zero dependencies. Samples live in `samples/`
+144 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in
 this README cannot drift silently.
 
