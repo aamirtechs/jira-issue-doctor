@@ -737,6 +737,53 @@ class TestSprintChecks(unittest.TestCase):
 
 
 class TestSummaryAndRender(unittest.TestCase):
+    def test_hygiene_by_component_and_sprint(self):
+        issues, findings = audit_rows([
+            make_row(components=("Web", "Web"), points="",
+                     sprints=(ACTIVE_BLOB, "Sprint 24"),
+                     priority="High", assignee="", due="2026-12-17"),
+            make_row(key="PROJ-2", components=("Web", "API"),
+                     updated="2026-12-16", assignee="Unassigned",
+                     sprints=("Sprint 25",), points="0"),
+            make_row(key="PROJ-3", status="Done", components=("API",)),
+        ], stale_days=2)
+        summary = doctor.summarize(issues, findings)
+        report = json.loads(doctor.render_json(summary, findings, AS_OF))
+        api = {"open": 1, "stale": 1, "overdue": 0,
+               "unassigned": 1, "missing_story_points": 0}
+        self.assertEqual(report["summary"]["by_component_hygiene"], {
+            "Web": {"open": 2, "stale": 2, "overdue": 1,
+                    "unassigned": 2, "missing_story_points": 1},
+            "API": api})
+        self.assertEqual(report["summary"]["by_sprint_hygiene"], {
+            "Sprint 24": {"open": 1, "stale": 1, "overdue": 1,
+                          "unassigned": 1, "missing_story_points": 1},
+            "Sprint 25": api})
+        text = doctor.render_text(summary, findings, doctor.default_opts(), AS_OF)
+        self.assertIn("Hygiene by component:", text)
+        self.assertIn("Hygiene by sprint:", text)
+        self.assertRegex(text, r"Web\s+2\s+2\s+1\s+2\s+1")
+        self.assertRegex(text, r"Sprint 25\s+1\s+1\s+0\s+1\s+0")
+
+    def test_absent_hygiene_columns(self):
+        issues, findings = audit_text("Issue key,Status\nPROJ-1,Open\n")
+        summary = doctor.summarize(issues, findings)
+        self.assertNotIn("by_component_hygiene", summary)
+        self.assertNotIn("by_sprint_hygiene", summary)
+        text = doctor.render_text(summary, findings, doctor.default_opts(), AS_OF)
+        self.assertNotIn("Hygiene by", text)
+
+    def test_hygiene_columns_are_independent(self):
+        summary = doctor.summarize(*audit_text("Issue key,Sprint\n"))
+        self.assertEqual(summary["by_sprint_hygiene"], {})
+        self.assertNotIn("by_component_hygiene", summary)
+        summary = doctor.summarize(*audit_text(
+            "Issue key,Status,Component\nPROJ-1,To Do,Web\n"))
+        self.assertNotIn("by_sprint_hygiene", summary)
+        self.assertEqual(summary["by_component_hygiene"]["Web"], {
+            "open": 1, "stale": 0, "overdue": 0,
+            "unassigned": 0, "missing_story_points": 0})
+
     def test_health_score_formula(self):
         issues, findings = audit_rows([
             make_row(key="PROJ-1", summary=""),

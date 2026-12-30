@@ -221,6 +221,14 @@ TIME_FIELDS = (
 KEY_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+")
 
 
+class IssueRows(list):
+    """Keep the export fields even if no valid data rows follow."""
+
+    def __init__(self, columns):
+        super().__init__()
+        self.columns = frozenset(columns)
+
+
 class Finding:
     """One audit finding for one issue.
 
@@ -537,7 +545,6 @@ def parse_csv(path, as_of):
 def _parse_reader(reader, source, as_of):
     """Parse rows from a csv reader into issues and findings."""
     findings = []
-    issues = []
     try:
         header = next(reader)
     except StopIteration:
@@ -586,6 +593,7 @@ def _parse_reader(reader, source, as_of):
                 split_list_cell(field, row[index]))
         return values
 
+    issues = IssueRows(columns)
     seen_keys = set()
     for line_number, row in enumerate(reader, start=2):
         if not row or all(not value.strip() for value in row):
@@ -1152,9 +1160,11 @@ def summarize(issues, findings):
     warnings = [item for item in findings
                 if item.severity == "warning"]
     by_line = defaultdict(lambda: [0, 0])
+    codes_by_line = defaultdict(set)
     for item in findings:
         if item.line is None:
             continue
+        codes_by_line[item.line].add(item.code)
         if item.severity == "error":
             by_line[item.line][0] += 1
         else:
@@ -1249,7 +1259,7 @@ def summarize(issues, findings):
         0, 100 - (100 * len(errors)
                   + 20 * len(warnings)) // denom)
     by_code = Counter(item.code for item in findings)
-    return {
+    summary = {
         "issues": len(issues),
         "findings": len(findings),
         "errors": len(errors),
@@ -1272,6 +1282,31 @@ def summarize(issues, findings):
             key=lambda item: (-item[1], item[0]))),
         "per_issue": per_issue,
     }
+
+    def hygiene(names):
+        counts = {}
+        for issue in open_issues:
+            codes = codes_by_line[issue["line"]]
+            for name in set(names(issue)):
+                entry = counts.setdefault(name, {
+                    "open": 0, "stale": 0, "overdue": 0,
+                    "unassigned": 0, "missing_story_points": 0})
+                entry["open"] += 1
+                entry["stale"] += "stale-open" in codes
+                entry["overdue"] += "overdue-open" in codes
+                entry["unassigned"] += ("missing-assignee" in codes
+                                       or "unassigned-high-priority" in codes)
+                entry["missing_story_points"] += "missing-story-points" in codes
+        return dict(sorted(counts.items()))
+
+    columns = getattr(issues, "columns", ())
+    if "components" in columns:
+        summary["by_component_hygiene"] = hygiene(
+            lambda issue: issue["components"])
+    if "sprint" in columns:
+        summary["by_sprint_hygiene"] = hygiene(
+            lambda issue: (s["name"] for s in issue["sprints"]))
+    return summary
 
 
 def render_text(summary, findings, opts, as_of):
@@ -1325,6 +1360,20 @@ def render_text(summary, findings, opts, as_of):
         lines.append("Top sprints:")
         for name, count in summary["top_sprints"].items():
             lines.append("  %s: %d" % (name, count))
+    for field in ("component", "sprint"):
+        table = summary.get("by_%s_hygiene" % field)
+        if not table:
+            continue
+        lines.append("")
+        lines.append("Hygiene by %s:" % field)
+        lines.append("%-20s %5s %5s %7s %10s %14s"
+                     % (field, "open", "stale", "overdue",
+                        "unassigned", "missing points"))
+        for name, row in table.items():
+            lines.append("%-20s %5d %5d %7d %10d %14d"
+                         % (name, row["open"], row["stale"],
+                            row["overdue"], row["unassigned"],
+                            row["missing_story_points"]))
     lines.append("")
     lines.append("Open issues per assignee:")
     lines.append("%-20s %5s %6s %8s"
